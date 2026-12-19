@@ -50,7 +50,11 @@ def fetch_binance_klines(symbol: str, interval: str, limit: int = 60) -> pd.Data
     raise RuntimeError(f"Failed to fetch klines for {symbol} ({interval}): {last_err}")
 
 
-def fetch_candles_fn(symbol: str, interval: str, limit: int = 60) -> pd.DataFrame:
+def fetch_candles_fn(symbol: str, interval: str | None = None, limit: int = 60):
+    if interval is None:
+        df_h1 = fetch_binance_klines(symbol=symbol, interval="1h", limit=limit)
+        df_m15 = fetch_binance_klines(symbol=symbol, interval="15m", limit=limit)
+        return df_h1, df_m15
     return fetch_binance_klines(symbol=symbol, interval=interval, limit=limit)
 
 
