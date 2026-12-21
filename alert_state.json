@@ -1,6 +1,8 @@
 {
   "date_counts": {
-    "2026-12-21": 0
+    "2026-12-21": 1
   },
-  "sent_keys": []
+  "sent_keys": [
+    "2026-12-21_BTCUSDT_SELL"
+  ]
 }
