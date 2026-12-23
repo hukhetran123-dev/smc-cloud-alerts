@@ -180,7 +180,7 @@ def calculate_risk_plan(pair: str, direction: str, entry: float, sl: float, stat
 def send_whatsapp(message: str) -> None:
     token = os.getenv("WHATSAPP_TOKEN")
     phone_id = os.getenv("PHONE_NUMBER_ID")
-    to_number = os.getenv("+923326229836")
+    to_number = os.getenv("TO_NUMBER")
     if not (token and phone_id and to_number):
         print("[Skip WA] Secrets missing")
         return
