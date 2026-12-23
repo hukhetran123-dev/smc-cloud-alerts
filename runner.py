@@ -43,12 +43,11 @@ INTERVAL_MINUTES = {
     "1h": 60,
 }
 
+
 def remove_incomplete_candle(df, interval):
     minutes = INTERVAL_MINUTES[interval]
-
     now = pd.Timestamp.now(tz="UTC")
     current_open = now.floor(f"{minutes}min")
-
     return df[df.index < current_open].copy()
 
 
@@ -67,27 +66,19 @@ def fetch_binance_klines(symbol, interval, limit=150):
                 headers={"User-Agent": "Mozilla/5.0"},
                 timeout=15,
             )
-
             response.raise_for_status()
-
             rows = response.json()
 
             if not rows:
                 raise RuntimeError("Empty Binance response")
 
             df = pd.DataFrame(rows, columns=KLINE_COLS)
-
             for col in ["open", "high", "low", "close", "volume"]:
                 df[col] = pd.to_numeric(df[col], errors="coerce")
 
-            df["open_time"] = pd.to_datetime(
-                df["open_time"], unit="ms", utc=True
-            )
-
+            df["open_time"] = pd.to_datetime(df["open_time"], unit="ms", utc=True)
             df = df.set_index("open_time").sort_index()
-            df = df[["open", "high", "low", "close", "volume"]]
-            df = df.dropna()
-
+            df = df[["open", "high", "low", "close", "volume"]].dropna()
             df = remove_incomplete_candle(df, interval)
 
             if len(df) < 60:
@@ -100,16 +91,12 @@ def fetch_binance_klines(symbol, interval, limit=150):
             print(f"Binance source failed: {base} - {exc}")
             time.sleep(1)
 
-    raise RuntimeError(
-        f"Binance data unavailable for {symbol}: {last_error}"
-    )
+    raise RuntimeError(f"Binance data unavailable for {symbol}: {last_error}")
 
 
 def fetch_yf_klines(symbol, interval, limit=150):
     ticker = YF_SYMBOL_MAP[symbol]
-
-    period = "1mo" if interval == "1h" else "5d"
-
+    period = "2mo" if interval == "1h" else "10d"
     last_error = None
 
     for attempt in range(3):
@@ -127,14 +114,12 @@ def fetch_yf_klines(symbol, interval, limit=150):
                 df.columns = df.columns.get_level_values(0)
 
             df.columns = [str(c).lower() for c in df.columns]
-
             required = ["open", "high", "low", "close", "volume"]
 
             if not all(c in df.columns for c in required):
                 raise RuntimeError("Missing OHLCV columns")
 
-            df = df[required].copy()
-            df = df.dropna()
+            df = df[required].copy().dropna()
 
             if df.index.tz is None:
                 df.index = df.index.tz_localize("UTC")
@@ -151,55 +136,35 @@ def fetch_yf_klines(symbol, interval, limit=150):
 
         except Exception as exc:
             last_error = exc
-            print(
-                f"Yahoo attempt {attempt + 1}/3 failed "
-                f"for {symbol}: {exc}"
-            )
+            print(f"Yahoo attempt {attempt + 1}/3 failed for {symbol}: {exc}")
             time.sleep(2)
 
-    raise RuntimeError(
-        f"Yahoo data unavailable for {symbol}: {last_error}"
-    )
+    raise RuntimeError(f"Yahoo data unavailable for {symbol}: {last_error}")
 
 
 def fetch_market_klines(symbol, interval, limit=150):
-
     if interval not in INTERVAL_MINUTES:
         raise ValueError(f"Unsupported interval: {interval}")
 
     if symbol == "BTCUSD":
-        return fetch_binance_klines(
-            "BTCUSDT", interval, limit
-        )
+        return fetch_binance_klines("BTCUSDT", interval, limit)
 
     if symbol in YF_SYMBOL_MAP:
-        return fetch_yf_klines(
-            symbol, interval, limit
-        )
+        return fetch_yf_klines(symbol, interval, limit)
 
     raise ValueError(f"Unsupported symbol: {symbol}")
 
 
 def fetch_candles_fn(symbol, interval=None, limit=150):
-
     if interval is None:
-        df_h1 = fetch_market_klines(
-            symbol, "1h", max(limit, 100)
-        )
-
-        df_m15 = fetch_market_klines(
-            symbol, "15m", max(limit, 120)
-        )
-
+        df_h1 = fetch_market_klines(symbol, "1h", max(limit, 100))
+        df_m15 = fetch_market_klines(symbol, "15m", max(limit, 120))
         return df_h1, df_m15
 
-    return fetch_market_klines(
-        symbol, interval, limit
-    )
+    return fetch_market_klines(symbol, interval, limit)
 
 
 def main():
-
     if not os.getenv("WHATSAPP_TOKEN"):
         raise RuntimeError("Missing WHATSAPP_TOKEN secret")
 
@@ -212,7 +177,6 @@ def main():
     print("================================")
     print(" SMC H1 + M15 ALERT AGENT")
     print("================================")
-
     print("Markets:", ", ".join(SYMBOLS))
 
     run_scanner(fetch_candles_fn, SYMBOLS)
