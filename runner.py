@@ -41,18 +41,23 @@ KLINE_COLS = [
 INTERVAL_MINUTES = {
     "15m": 15,
     "1h": 60,
+    "1d": 1440,
 }
 
 
 def remove_incomplete_candle(df, interval):
-    minutes = INTERVAL_MINUTES[interval]
     now = pd.Timestamp.now(tz="UTC")
-    current_open = now.floor(f"{minutes}min")
+    if interval == "1d":
+        current_open = now.normalize()
+    else:
+        minutes = INTERVAL_MINUTES[interval]
+        current_open = now.floor(f"{minutes}min")
     return df[df.index < current_open].copy()
 
 
 def fetch_binance_klines(symbol, interval, limit=150):
     last_error = None
+    api_interval = "1d" if interval == "1d" else interval
 
     for base in BINANCE_BASES:
         try:
@@ -60,7 +65,7 @@ def fetch_binance_klines(symbol, interval, limit=150):
                 f"{base}/api/v3/klines",
                 params={
                     "symbol": symbol,
-                    "interval": interval,
+                    "interval": api_interval,
                     "limit": limit,
                 },
                 headers={"User-Agent": "Mozilla/5.0"},
@@ -81,7 +86,8 @@ def fetch_binance_klines(symbol, interval, limit=150):
             df = df[["open", "high", "low", "close", "volume"]].dropna()
             df = remove_incomplete_candle(df, interval)
 
-            if len(df) < 60:
+            min_needed = 10 if interval == "1d" else 60
+            if len(df) < min_needed:
                 raise RuntimeError("Not enough closed candles")
 
             return df.tail(limit)
@@ -96,7 +102,13 @@ def fetch_binance_klines(symbol, interval, limit=150):
 
 def fetch_yf_klines(symbol, interval, limit=150):
     ticker = YF_SYMBOL_MAP[symbol]
-    period = "2mo" if interval == "1h" else "10d"
+    if interval == "1h":
+        period = "2mo"
+    elif interval == "1d":
+        period = "3mo"
+    else:
+        period = "10d"
+
     last_error = None
 
     for attempt in range(3):
@@ -129,7 +141,8 @@ def fetch_yf_klines(symbol, interval, limit=150):
             df = df.sort_index()
             df = remove_incomplete_candle(df, interval)
 
-            if len(df) < 60:
+            min_needed = 10 if interval == "1d" else 60
+            if len(df) < min_needed:
                 raise RuntimeError("Not enough closed candles")
 
             return df.tail(limit)
@@ -171,7 +184,7 @@ def main():
     if not os.getenv("PHONE_NUMBER_ID"):
         raise RuntimeError("Missing PHONE_NUMBER_ID secret")
 
-    if not os.getenv("TO_NUMBER"):
+    if not os.getenv("+923326229836"):
         raise RuntimeError("Missing TO_NUMBER")
 
     print("================================")
