@@ -184,7 +184,7 @@ def main():
     if not os.getenv("PHONE_NUMBER_ID"):
         raise RuntimeError("Missing PHONE_NUMBER_ID secret")
 
-    if not os.getenv("+923326229836"):
+    if not os.getenv("TO_NUMBER"):
         raise RuntimeError("Missing TO_NUMBER")
 
     print("================================")
