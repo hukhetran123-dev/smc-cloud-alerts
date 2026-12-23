@@ -1,4 +1,5 @@
 name: SMC H1+M15 Alerts
+
 on:
   schedule:
     - cron: "*/15 * * * *"
@@ -12,21 +13,27 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+
       - run: pip install pandas requests yfinance
-      - env:
+
+      - name: Run SMC scanner
+        env:
           WHATSAPP_TOKEN: ${{ secrets.WHATSAPP_TOKEN }}
           PHONE_NUMBER_ID: ${{ secrets.PHONE_NUMBER_ID }}
-          TO_NUMBER: "923326229836"
+          TO_NUMBER: ${{ secrets.TO_NUMBER }}
         run: python runner.py
-      - run: |
+
+      - name: Commit updated alert state
+        run: |
           git config user.name "bot"
           git config user.email "bot@users.noreply.github.com"
           git add alert_state.json || true
           if ! git diff --cached --quiet; then
             git commit -m "Update daily alert state"
-            git pull --rebase --autostash origin main || true
-            git push
+            git pull --rebase --autostash origin main
+            git push origin main
           fi
