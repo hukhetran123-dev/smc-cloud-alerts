@@ -1,4 +1,4 @@
-name: SMC H1+M15 Alerts
+name: SMC + ICT Alerts
 
 on:
   schedule:
@@ -20,11 +20,12 @@ jobs:
 
       - run: pip install pandas requests yfinance
 
-      - name: Run SMC scanner
+      - name: Run SMC + ICT scanner
         env:
           WHATSAPP_TOKEN: ${{ secrets.WHATSAPP_TOKEN }}
           PHONE_NUMBER_ID: ${{ secrets.PHONE_NUMBER_ID }}
           TO_NUMBER: ${{ secrets.TO_NUMBER }}
+          ALLOW_DRY_RUN: "0"
         run: python runner.py
 
       - name: Commit updated alert state
