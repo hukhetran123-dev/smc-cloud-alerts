@@ -263,4 +263,7 @@ def resolve_combined_setup(smc_setup: dict | None, ict_setup: dict | None) -> tu
         }, "COMBINED"
 
     if smc_setup:
-        return smc_setup, "SMC_
+        return smc_setup, "SMC_ONLY"
+    if ict_setup:
+        return ict_setup, "ICT_ONLY"
+    return None, "NO_SETUP"
