@@ -5,8 +5,12 @@ import requests
 import pandas as pd
 
 ACCOUNT_BALANCE = 10000.0
-BASE_RISK_USD = 50.0          # 0.5% default per trade
-MAX_DAILY_LOSS_USD = 350.0    # Hard daily loss cap
+BASE_RISK_USD = 50.0              # 0.5% default per trade
+MAX_DAILY_LOSS_USD = 350.0        # Hard daily loss cap (-$350)
+SOFT_DAILY_PROFIT_MIN = 300.0     # Soft daily profit target lower bound
+SOFT_DAILY_PROFIT_MAX = 500.0     # Soft daily profit target upper bound
+TARGET_DAILY_TRADES = (3, 5)
+MAX_DAILY_TRADES = 10
 STATE_FILE = "alert_state.json"
 
 UNIT_VALUE_PER_LOT = {
@@ -17,6 +21,12 @@ UNIT_VALUE_PER_LOT = {
     "US500": 1.0,
     "BTCUSD": 1.0,
 }
+
+# UTC windows for ICT Killzones / Silver Bullet
+ICT_WINDOWS_UTC = (
+    ("LDN_KZ", 7, 10),
+    ("NY_SB", 13, 16),
+)
 
 
 def load_state(path: str = STATE_FILE) -> dict:
@@ -31,8 +41,46 @@ def save_state(state: dict, path: str = STATE_FILE) -> None:
         json.dump(state, f, indent=2)
 
 
-def get_daily_loss(state: dict, date_str: str) -> float:
-    return float(state.get("dates", {}).get(date_str, {}).get("realized_loss_usd", 0.0))
+def get_day_record(state: dict, date_str: str) -> dict:
+    rec = state.setdefault("dates", {}).setdefault(
+        date_str,
+        {
+            "alerts": 0,
+            "realized_pnl_usd": 0.0,
+            "realized_loss_usd": 0.0,
+            "sessions": {},
+        },
+    )
+    if "realized_pnl_usd" not in rec:
+        legacy_loss = float(rec.get("realized_loss_usd", 0.0))
+        rec["realized_pnl_usd"] = -abs(legacy_loss)
+    return rec
+
+
+def get_daily_pnl(state: dict, date_str: str) -> float:
+    return float(get_day_record(state, date_str).get("realized_pnl_usd", 0.0))
+
+
+def get_session_tag(now_utc: datetime) -> str:
+    h = now_utc.hour
+    for name, start_h, end_h in ICT_WINDOWS_UTC:
+        if start_h <= h < end_h:
+            return name
+    if 0 <= h < 7:
+        return "ASIA"
+    if 7 <= h < 13:
+        return "LONDON"
+    if 13 <= h < 21:
+        return "NEW_YORK"
+    return "OFF_HOURS"
+
+
+def in_ict_window(now_utc: datetime) -> str | None:
+    h = now_utc.hour
+    for name, start_h, end_h in ICT_WINDOWS_UTC:
+        if start_h <= h < end_h:
+            return name
+    return None
 
 
 def get_h1_bias(df_h1: pd.DataFrame) -> str | None:
@@ -84,170 +132,108 @@ def get_liquidity_levels(df_h1: pd.DataFrame, df_1d: pd.DataFrame | None, df_m15
     return levels
 
 
-def has_displacement_and_fvg(df_m15: pd.DataFrame, bias: str) -> bool:
+def has_displacement_or_fvg(df_m15: pd.DataFrame, bias: str) -> bool:
     if len(df_m15) < 4:
         return False
     c1 = df_m15.iloc[-3]
     c3 = df_m15.iloc[-1]
     body = abs(float(c3["close"]) - float(c3["open"]))
     rng = max(float(c3["high"]) - float(c3["low"]), 1e-9)
-    strong_body = (body / rng) >= 0.55
+    strong_body = (body / rng) >= 0.40
 
     if bias == "BUY":
         bullish_fvg = float(c1["high"]) < float(c3["low"])
-        return float(c3["close"]) > float(c3["open"]) and strong_body and bullish_fvg
+        return float(c3["close"]) > float(c3["open"]) and (strong_body or bullish_fvg)
 
     bearish_fvg = float(c1["low"]) > float(c3["high"])
-    return float(c3["close"]) < float(c3["open"]) and strong_body and bearish_fvg
+    return float(c3["close"]) < float(c3["open"]) and (strong_body or bearish_fvg)
 
 
-def detect_setup(df_h1: pd.DataFrame, df_1d: pd.DataFrame | None, df_m15: pd.DataFrame, bias: str):
+def detect_smc_setup(df_h1: pd.DataFrame, df_1d: pd.DataFrame | None, df_m15: pd.DataFrame, bias: str | None) -> dict | None:
     if bias not in ("BUY", "SELL") or len(df_m15) < 10:
+        return None
+    if not has_displacement_or_fvg(df_m15, bias):
         return None
 
     levels = get_liquidity_levels(df_h1, df_1d, df_m15)
+    window = df_m15.iloc[-4:-1]
     last = df_m15.iloc[-1]
     prev = df_m15.iloc[-2]
     entry = float(last["close"])
-
-    if not has_displacement_and_fvg(df_m15, bias):
-        return None
 
     if bias == "BUY":
         for name in ("PWL", "PDL", "ASIA_LOW", "H1_SWING_LOW"):
             lvl = levels.get(name)
             if lvl is None:
                 continue
-            swept = (float(last["low"]) < lvl and float(last["close"]) > lvl) or (
-                float(prev["low"]) < lvl and float(prev["close"]) > lvl
-            )
-            cont = float(last["close"]) > float(prev["high"])
+            swept = float(window["low"].min()) < lvl and float(last["close"]) > lvl
+            cont = float(last["close"]) > float(prev["close"])
             if swept and cont:
-                sl = min(float(last["low"]), float(prev["low"]), lvl)
-                return {"direction": "BUY", "tag": f"{name}_SWEEP_CONT", "entry": entry, "sl": sl}
+                sl = min(float(window["low"].min()), float(last["low"]), lvl)
+                return {
+                    "source": "SMC",
+                    "direction": "BUY",
+                    "tag": f"{name}_SMC_SWEEP",
+                    "entry": entry,
+                    "sl": sl,
+                }
 
     if bias == "SELL":
         for name in ("PWH", "PDH", "ASIA_HIGH", "H1_SWING_HIGH"):
             lvl = levels.get(name)
             if lvl is None:
                 continue
-            swept = (float(last["high"]) > lvl and float(last["close"]) < lvl) or (
-                float(prev["high"]) > lvl and float(prev["close"]) < lvl
-            )
-            cont = float(last["close"]) < float(prev["low"])
+            swept = float(window["high"].max()) > lvl and float(last["close"]) < lvl
+            cont = float(last["close"]) < float(prev["close"])
             if swept and cont:
-                sl = max(float(last["high"]), float(prev["high"]), lvl)
-                return {"direction": "SELL", "tag": f"{name}_SWEEP_CONT", "entry": entry, "sl": sl}
+                sl = max(float(window["high"].max()), float(last["high"]), lvl)
+                return {
+                    "source": "SMC",
+                    "direction": "SELL",
+                    "tag": f"{name}_SMC_SWEEP",
+                    "entry": entry,
+                    "sl": sl,
+                }
 
     return None
 
 
-def calculate_risk_plan(pair: str, direction: str, entry: float, sl: float, state: dict) -> dict | None:
-    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    daily_loss = get_daily_loss(state, today)
-    remaining = round(MAX_DAILY_LOSS_USD - daily_loss, 2)
-    if remaining <= 0:
+def detect_ict_silver_bullet_setup(
+    symbol: str,
+    df_h1: pd.DataFrame,
+    df_1d: pd.DataFrame | None,
+    df_m15: pd.DataFrame,
+    now_utc: datetime,
+) -> dict | None:
+    window_name = in_ict_window(now_utc)
+    if window_name is None and symbol.upper() != "BTCUSD":
+        return None
+    if len(df_m15) < 12:
         return None
 
-    risk_usd = min(BASE_RISK_USD, remaining)
-    sl_dist = abs(entry - sl)
-    if sl_dist <= 0:
-        return None
+    levels = get_liquidity_levels(df_h1, df_1d, df_m15)
+    recent_high = float(df_m15["high"].iloc[-6:-1].max())
+    recent_low = float(df_m15["low"].iloc[-6:-1].min())
+    last = df_m15.iloc[-1]
+    entry = float(last["close"])
+    tag_prefix = window_name or "CRYPTO_24_7"
 
-    unit_val = UNIT_VALUE_PER_LOT.get(pair.upper(), 1.0)
-    lot_size = max(0.01, round(risk_usd / (sl_dist * unit_val), 2))
+    # Bullish ICT Silver Bullet: sweep low + bullish FVG/displacement
+    bull_lvl = levels.get("ASIA_LOW") or levels.get("PDL") or recent_low
+    if float(df_m15["low"].iloc[-4:-1].min()) < bull_lvl and entry > bull_lvl and has_displacement_or_fvg(df_m15, "BUY"):
+        sl = min(float(df_m15["low"].iloc[-4:-1].min()), bull_lvl)
+        return {
+            "source": "ICT",
+            "direction": "BUY",
+            "tag": f"{tag_prefix}_SB_BUY",
+            "entry": entry,
+            "sl": sl,
+        }
 
-    if direction == "BUY":
-        tp1 = entry + (sl_dist * 2.0)
-        tp2 = entry + (sl_dist * 3.0)
-    else:
-        tp1 = entry - (sl_dist * 2.0)
-        tp2 = entry - (sl_dist * 3.0)
-
-    return {
-        "risk_usd": risk_usd,
-        "risk_pct": round((risk_usd / ACCOUNT_BALANCE) * 100, 2),
-        "daily_loss": daily_loss,
-        "remaining": remaining,
-        "lot_size": lot_size,
-        "tp1": round(tp1, 5),
-        "tp2": round(tp2, 5),
-        "profit_tp1": round(risk_usd * 2.0, 2),
-        "profit_tp2": round(risk_usd * 3.0, 2),
-    }
-
-
-def send_whatsapp(message: str) -> None:
-    token = os.getenv("WHATSAPP_TOKEN")
-    phone_id = os.getenv("PHONE_NUMBER_ID")
-    to_number = os.getenv("TO_NUMBER")
-    if not (token and phone_id and to_number):
-        print("[Skip WA] Secrets missing")
-        return
-
-    url = f"https://graph.facebook.com/v20.0/{phone_id}/messages"
-    resp = requests.post(
-        url,
-        headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
-        json={
-            "messaging_product": "whatsapp",
-            "to": to_number,
-            "type": "text",
-            "text": {"body": message},
-        },
-        timeout=20,
-    )
-    print(f"[WA {resp.status_code}] {resp.text[:160]}")
-
-
-def run_scanner(fetch_candles_fn, symbols: list[str]) -> None:
-    state = load_state()
-    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    sent_keys = set(state.get("sent_keys", []))
-
-    for symbol in symbols:
-        try:
-            df_h1, df_m15 = fetch_candles_fn(symbol)
-            try:
-                df_1d = fetch_candles_fn(symbol, "1d", 15)
-            except Exception:
-                df_1d = None
-
-            bias = get_h1_bias(df_h1)
-            setup = detect_setup(df_h1, df_1d, df_m15, bias)
-
-            if not setup:
-                print(f"[{symbol}] bias={bias} | no setup")
-                continue
-
-            plan = calculate_risk_plan(symbol, setup["direction"], setup["entry"], setup["sl"], state)
-            if not plan:
-                print(f"[{symbol}] bias={bias} | daily loss cap reached")
-                continue
-
-            key = f"{today}_{symbol}_{setup['direction']}_{setup['tag']}"
-            if key in sent_keys:
-                print(f"[{symbol}] Duplicate skipped ({key})")
-                continue
-
-            msg = (
-                f"SMC SETUP: {symbol} ({setup['direction']})\n"
-                f"Liquidity: {setup['tag']}\n"
-                f"Entry: {round(setup['entry'], 5)}\n"
-                f"SL: {round(setup['sl'], 5)} (-${plan['risk_usd']:.2f} | {plan['risk_pct']}%)\n"
-                f"TP1 (1:2): {plan['tp1']} (+${plan['profit_tp1']:.2f})\n"
-                f"TP2 (1:3): {plan['tp2']} (+${plan['profit_tp2']:.2f})\n"
-                f"Lot: {plan['lot_size']}\n"
-                f"Daily Loss: ${plan['daily_loss']:.2f} / ${MAX_DAILY_LOSS_USD:.0f} (Left: ${plan['remaining']:.2f})"
-            )
-
-            send_whatsapp(msg)
-            sent_keys.add(key)
-            state["sent_keys"] = sorted(sent_keys)[-300:]
-            day_rec = state.setdefault("dates", {}).setdefault(today, {"alerts": 0, "realized_loss_usd": 0.0})
-            day_rec["alerts"] = int(day_rec.get("alerts", 0)) + 1
-
-        except Exception as exc:
-            print(f"[{symbol}] ERROR: {exc}")
-
-    save_state(state)
+    # Bearish ICT Silver Bullet: sweep high + bearish FVG/displacement
+    bear_lvl = levels.get("ASIA_HIGH") or levels.get("PDH") or recent_high
+    if float(df_m15["high"].iloc[-4:-1].max()) > bear_lvl and entry < bear_lvl and has_displacement_or_fvg(df_m15, "SELL"):
+        sl = max(float(df_m15["high"].iloc[-4:-1].max()), bear_lvl)
+        return {
+            "source": "ICT",
+            "direction": "SELL
