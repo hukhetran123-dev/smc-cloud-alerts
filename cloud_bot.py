@@ -236,4 +236,31 @@ def detect_ict_silver_bullet_setup(
         sl = max(float(df_m15["high"].iloc[-4:-1].max()), bear_lvl)
         return {
             "source": "ICT",
-            "direction": "SELL
+            "direction": "SELL",
+            "tag": f"{tag_prefix}_SB_SELL",
+            "entry": entry,
+            "sl": sl,
+        }
+
+    return None
+
+
+def resolve_combined_setup(smc_setup: dict | None, ict_setup: dict | None) -> tuple[dict | None, str]:
+    if smc_setup and ict_setup:
+        if smc_setup["direction"] != ict_setup["direction"]:
+            return None, "OPPOSITE_SKIP"
+        entry = smc_setup["entry"]
+        if smc_setup["direction"] == "BUY":
+            sl = min(smc_setup["sl"], ict_setup["sl"])
+        else:
+            sl = max(smc_setup["sl"], ict_setup["sl"])
+        return {
+            "source": "SMC+ICT (A+)",
+            "direction": smc_setup["direction"],
+            "tag": f"{smc_setup['tag']}__{ict_setup['tag']}",
+            "entry": entry,
+            "sl": sl,
+        }, "COMBINED"
+
+    if smc_setup:
+        return smc_setup, "SMC_
