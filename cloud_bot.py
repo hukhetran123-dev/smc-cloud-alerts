@@ -267,3 +267,142 @@ def resolve_combined_setup(smc_setup: dict | None, ict_setup: dict | None) -> tu
     if ict_setup:
         return ict_setup, "ICT_ONLY"
     return None, "NO_SETUP"
+def calculate_risk_plan(pair: str, direction: str, entry: float, sl: float, state: dict, today: str) -> dict | None:
+    daily_pnl = get_daily_pnl(state, today)
+    remaining_loss_budget = round(MAX_DAILY_LOSS_USD + daily_pnl, 2)
+    if remaining_loss_budget <= 0:
+        return None
+
+    risk_usd = min(BASE_RISK_USD, remaining_loss_budget)
+    sl_dist = abs(entry - sl)
+    if sl_dist <= 0:
+        return None
+
+    unit_val = UNIT_VALUE_PER_LOT.get(pair.upper(), 1.0)
+    lot_size = max(0.01, round(risk_usd / (sl_dist * unit_val), 2))
+
+    if direction == "BUY":
+        tp1 = entry + (sl_dist * 2.0)
+        tp2 = entry + (sl_dist * 3.0)
+    else:
+        tp1 = entry - (sl_dist * 2.0)
+        tp2 = entry - (sl_dist * 3.0)
+
+    profit_status = "NORMAL"
+    if daily_pnl >= SOFT_DAILY_PROFIT_MAX:
+        profit_status = "SOFT_TARGET_EXCEEDED"
+    elif daily_pnl >= SOFT_DAILY_PROFIT_MIN:
+        profit_status = "SOFT_TARGET_HIT"
+
+    return {
+        "risk_usd": risk_usd,
+        "risk_pct": round((risk_usd / ACCOUNT_BALANCE) * 100, 2),
+        "daily_pnl": daily_pnl,
+        "remaining_loss_budget": remaining_loss_budget,
+        "profit_status": profit_status,
+        "lot_size": lot_size,
+        "tp1": round(tp1, 5),
+        "tp2": round(tp2, 5),
+        "profit_tp1": round(risk_usd * 2.0, 2),
+        "profit_tp2": round(risk_usd * 3.0, 2),
+    }
+
+
+def send_whatsapp(message: str) -> None:
+    token = os.getenv("WHATSAPP_TOKEN")
+    phone_id = os.getenv("PHONE_NUMBER_ID")
+    to_number = os.getenv("TO_NUMBER")
+    if not (token and phone_id and to_number):
+        print("[Skip WA] Secrets missing")
+        return
+
+    url = f"https://graph.facebook.com/v20.0/{phone_id}/messages"
+    resp = requests.post(
+        url,
+        headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+        json={
+            "messaging_product": "whatsapp",
+            "to": to_number,
+            "type": "text",
+            "text": {"body": message},
+        },
+        timeout=20,
+    )
+    print(f"[WA {resp.status_code}] {resp.text[:160]}")
+
+
+def run_scanner(fetch_candles_fn, symbols: list[str], config: dict | None = None) -> None:
+    state = load_state()
+    now_utc = datetime.now(timezone.utc)
+    today = now_utc.strftime("%Y-%m-%d")
+    session_tag = get_session_tag(now_utc)
+    day_rec = get_day_record(state, today)
+    sent_keys = set(state.get("sent_keys", []))
+
+    daily_pnl = get_daily_pnl(state, today)
+    if daily_pnl <= -MAX_DAILY_LOSS_USD:
+        print(f"[STOP] Daily loss cap hit ({daily_pnl:.2f} <= -{MAX_DAILY_LOSS_USD:.0f})")
+        return
+
+    for symbol in symbols:
+        try:
+            if int(day_rec.get("alerts", 0)) >= MAX_DAILY_TRADES:
+                print(f"[{symbol}] Daily trade ceiling reached ({MAX_DAILY_TRADES})")
+                break
+
+            df_h1, df_m15 = fetch_candles_fn(symbol)
+            try:
+                df_1d = fetch_candles_fn(symbol, "1d", 15)
+            except Exception:
+                df_1d = None
+
+            bias = get_h1_bias(df_h1)
+            smc_setup = detect_smc_setup(df_h1, df_1d, df_m15, bias)
+            ict_setup = detect_ict_silver_bullet_setup(symbol, df_h1, df_1d, df_m15, now_utc)
+            setup, mode = resolve_combined_setup(smc_setup, ict_setup)
+
+            if not setup:
+                print(f"[{symbol}] bias={bias} | mode={mode}")
+                continue
+
+            plan = calculate_risk_plan(symbol, setup["direction"], setup["entry"], setup["sl"], state, today)
+            if not plan:
+                print(f"[{symbol}] bias={bias} | daily loss cap reached")
+                continue
+
+            session_key = f"{today}_{symbol}_{session_tag}"
+            alert_key = f"{today}_{symbol}_{setup['source']}_{setup['direction']}"
+            if session_key in sent_keys or alert_key in sent_keys:
+                print(f"[{symbol}] Duplicate skipped ({session_key})")
+                continue
+
+            pnl_line = (
+                f"Daily P&L: ${plan['daily_pnl']:+.2f} "
+                f"(Loss Left: ${plan['remaining_loss_budget']:.2f} | "
+                f"Soft Target: +${SOFT_DAILY_PROFIT_MIN:.0f}-+${SOFT_DAILY_PROFIT_MAX:.0f})"
+            )
+            if plan["profit_status"] != "NORMAL":
+                pnl_line += f"\nNote: {plan['profit_status']} (consider stopping for day)"
+
+            msg = (
+                f"{setup['source']} SETUP: {symbol} ({setup['direction']})\n"
+                f"Session: {session_tag} | Tag: {setup['tag']}\n"
+                f"Entry: {round(setup['entry'], 5)}\n"
+                f"SL: {round(setup['sl'], 5)} (-${plan['risk_usd']:.2f} | {plan['risk_pct']}%)\n"
+                f"TP1 (1:2): {plan['tp1']} (+${plan['profit_tp1']:.2f})\n"
+                f"TP2 (1:3): {plan['tp2']} (+${plan['profit_tp2']:.2f})\n"
+                f"Lot: {plan['lot_size']}\n"
+                f"{pnl_line}"
+            )
+
+            send_whatsapp(msg)
+            sent_keys.add(session_key)
+            sent_keys.add(alert_key)
+            state["sent_keys"] = sorted(sent_keys)[-400:]
+            day_rec["alerts"] = int(day_rec.get("alerts", 0)) + 1
+            day_rec.setdefault("sessions", {})[session_tag] = int(day_rec.get("sessions", {}).get(session_tag, 0)) + 1
+
+        except Exception as exc:
+            print(f"[{symbol}] ERROR: {exc}")
+
+    save_state(state)
