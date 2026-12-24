@@ -44,8 +44,22 @@ INTERVAL_MINUTES = {
     "1d": 1440,
 }
 
+AGENT_CONFIG = {
+    "strategy_mode": "SMC_ICT_COMBINED",
+    "account_balance_usd": 10000.0,
+    "base_risk_usd": 50.0,
+    "min_rr": 2.0,
+    "max_daily_loss_usd": -350.0,
+    "soft_daily_profit_min_usd": 300.0,
+    "soft_daily_profit_max_usd": 500.0,
+    "target_trades_per_day": (3, 5),
+    "max_trades_per_day": 10,
+    "one_alert_per_symbol_per_session": True,
+    "skip_opposite_signals": True,
+}
 
-def remove_incomplete_candle(df, interval):
+
+def remove_incomplete_candle(df: pd.DataFrame, interval: str) -> pd.DataFrame:
     now = pd.Timestamp.now(tz="UTC")
     if interval == "1d":
         current_open = now.normalize()
@@ -55,9 +69,8 @@ def remove_incomplete_candle(df, interval):
     return df[df.index < current_open].copy()
 
 
-def fetch_binance_klines(symbol, interval, limit=150):
+def fetch_binance_klines(symbol: str, interval: str, limit: int = 150) -> pd.DataFrame:
     last_error = None
-    api_interval = "1d" if interval == "1d" else interval
 
     for base in BINANCE_BASES:
         try:
@@ -65,7 +78,7 @@ def fetch_binance_klines(symbol, interval, limit=150):
                 f"{base}/api/v3/klines",
                 params={
                     "symbol": symbol,
-                    "interval": api_interval,
+                    "interval": interval,
                     "limit": limit,
                 },
                 headers={"User-Agent": "Mozilla/5.0"},
@@ -100,7 +113,7 @@ def fetch_binance_klines(symbol, interval, limit=150):
     raise RuntimeError(f"Binance data unavailable for {symbol}: {last_error}")
 
 
-def fetch_yf_klines(symbol, interval, limit=150):
+def fetch_yf_klines(symbol: str, interval: str, limit: int = 150) -> pd.DataFrame:
     ticker = YF_SYMBOL_MAP[symbol]
     if interval == "1h":
         period = "2mo"
@@ -155,7 +168,7 @@ def fetch_yf_klines(symbol, interval, limit=150):
     raise RuntimeError(f"Yahoo data unavailable for {symbol}: {last_error}")
 
 
-def fetch_market_klines(symbol, interval, limit=150):
+def fetch_market_klines(symbol: str, interval: str, limit: int = 150) -> pd.DataFrame:
     if interval not in INTERVAL_MINUTES:
         raise ValueError(f"Unsupported interval: {interval}")
 
@@ -168,7 +181,7 @@ def fetch_market_klines(symbol, interval, limit=150):
     raise ValueError(f"Unsupported symbol: {symbol}")
 
 
-def fetch_candles_fn(symbol, interval=None, limit=150):
+def fetch_candles_fn(symbol: str, interval: str | None = None, limit: int = 150):
     if interval is None:
         df_h1 = fetch_market_klines(symbol, "1h", max(limit, 100))
         df_m15 = fetch_market_klines(symbol, "15m", max(limit, 120))
@@ -177,22 +190,33 @@ def fetch_candles_fn(symbol, interval=None, limit=150):
     return fetch_market_klines(symbol, interval, limit)
 
 
-def main():
-    if not os.getenv("WHATSAPP_TOKEN"):
-        raise RuntimeError("Missing WHATSAPP_TOKEN secret")
+def validate_runtime_env() -> None:
+    if os.getenv("ALLOW_DRY_RUN") == "1":
+        return
 
-    if not os.getenv("PHONE_NUMBER_ID"):
-        raise RuntimeError("Missing PHONE_NUMBER_ID secret")
+    required_vars = ["WHATSAPP_TOKEN", "PHONE_NUMBER_ID", "TO_NUMBER"]
+    missing = [name for name in required_vars if not os.getenv(name)]
+    if missing:
+        raise RuntimeError(f"Missing required env vars: {', '.join(missing)}")
 
-    if not os.getenv("TO_NUMBER"):
-        raise RuntimeError("Missing TO_NUMBER")
 
-    print("================================")
-    print(" SMC H1 + M15 ALERT AGENT")
-    print("================================")
+def main() -> None:
+    validate_runtime_env()
+
+    print("========================================")
+    print(" SMC + ICT ALERT AGENT RUNNER")
+    print("========================================")
     print("Markets:", ", ".join(SYMBOLS))
+    print(
+        f"Risk: ${AGENT_CONFIG['base_risk_usd']:.0f} | "
+        f"Min RR: 1:{AGENT_CONFIG['min_rr']:.0f} | "
+        f"Daily Loss Cap: ${AGENT_CONFIG['max_daily_loss_usd']:.0f}"
+    )
 
-    run_scanner(fetch_candles_fn, SYMBOLS)
+    try:
+        run_scanner(fetch_candles_fn, SYMBOLS, config=AGENT_CONFIG)
+    except TypeError:
+        run_scanner(fetch_candles_fn, SYMBOLS)
 
     print("Scan completed.")
 
