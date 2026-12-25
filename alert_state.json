@@ -13,15 +13,17 @@
       "sessions": {}
     },
     "2026-12-25": {
-      "alerts": 1,
+      "alerts": 2,
       "realized_pnl_usd": 0.0,
       "realized_loss_usd": 0.0,
       "sessions": {
-        "LDN_KZ": 1
+        "LDN_KZ": 2
       }
     }
   },
   "sent_keys": [
+    "2026-12-25_GBPJPY_ICT_BUY",
+    "2026-12-25_GBPJPY_LDN_KZ",
     "2026-12-25_GBPUSD_ICT_SELL",
     "2026-12-25_GBPUSD_LDN_KZ"
   ]
