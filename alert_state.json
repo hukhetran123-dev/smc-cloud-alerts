@@ -22,11 +22,12 @@
       }
     },
     "2026-12-26": {
-      "alerts": 1,
+      "alerts": 2,
       "realized_pnl_usd": 0.0,
       "realized_loss_usd": 0.0,
       "sessions": {
-        "ASIA": 1
+        "ASIA": 1,
+        "LONDON": 1
       }
     }
   },
@@ -38,6 +39,8 @@
     "2026-12-25_GBPUSD_ICT_SELL",
     "2026-12-25_GBPUSD_LDN_KZ",
     "2026-12-26_BTCUSD_ASIA",
-    "2026-12-26_BTCUSD_ICT_SELL"
+    "2026-12-26_BTCUSD_ICT_BUY",
+    "2026-12-26_BTCUSD_ICT_SELL",
+    "2026-12-26_BTCUSD_LONDON"
   ]
 }
