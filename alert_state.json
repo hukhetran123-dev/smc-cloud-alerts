@@ -29,6 +29,12 @@
         "ASIA": 1,
         "LONDON": 1
       }
+    },
+    "2026-12-27": {
+      "alerts": 0,
+      "realized_pnl_usd": 0.0,
+      "realized_loss_usd": 0.0,
+      "sessions": {}
     }
   },
   "sent_keys": [
