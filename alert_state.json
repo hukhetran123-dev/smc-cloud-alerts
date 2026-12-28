@@ -39,11 +39,12 @@
       }
     },
     "2026-12-28": {
-      "alerts": 1,
+      "alerts": 3,
       "realized_pnl_usd": 0.0,
       "realized_loss_usd": 0.0,
       "sessions": {
-        "LDN_KZ": 1
+        "LDN_KZ": 1,
+        "NY_SB": 2
       }
     }
   },
@@ -61,6 +62,10 @@
     "2026-12-27_BTCUSD_ICT_SELL",
     "2026-12-27_BTCUSD_LONDON",
     "2026-12-28_BTCUSD_ICT_BUY",
-    "2026-12-28_BTCUSD_LDN_KZ"
+    "2026-12-28_BTCUSD_LDN_KZ",
+    "2026-12-28_US100_ICT_BUY",
+    "2026-12-28_US100_NY_SB",
+    "2026-12-28_XAUUSD_ICT_BUY",
+    "2026-12-28_XAUUSD_NY_SB"
   ]
 }
