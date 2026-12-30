@@ -56,10 +56,12 @@
       }
     },
     "2026-12-30": {
-      "alerts": 0,
+      "alerts": 1,
       "realized_pnl_usd": 0.0,
       "realized_loss_usd": 0.0,
-      "sessions": {}
+      "sessions": {
+        "NY_SB": 1
+      }
     }
   },
   "sent_keys": [
@@ -84,6 +86,8 @@
     "2026-12-29_US100_ICT_SELL",
     "2026-12-29_US100_LDN_KZ",
     "2026-12-29_US500_ICT_SELL",
-    "2026-12-29_US500_LDN_KZ"
+    "2026-12-29_US500_LDN_KZ",
+    "2026-12-30_XAUUSD_ICT_BUY",
+    "2026-12-30_XAUUSD_NY_SB"
   ]
 }
