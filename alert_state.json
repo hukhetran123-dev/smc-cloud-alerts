@@ -54,6 +54,12 @@
       "sessions": {
         "LDN_KZ": 2
       }
+    },
+    "2026-12-30": {
+      "alerts": 0,
+      "realized_pnl_usd": 0.0,
+      "realized_loss_usd": 0.0,
+      "sessions": {}
     }
   },
   "sent_keys": [
