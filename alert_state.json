@@ -64,10 +64,12 @@
       }
     },
     "2026-12-31": {
-      "alerts": 0,
+      "alerts": 2,
       "realized_pnl_usd": 0.0,
       "realized_loss_usd": 0.0,
-      "sessions": {}
+      "sessions": {
+        "LDN_KZ": 2
+      }
     }
   },
   "sent_keys": [
@@ -98,6 +100,10 @@
     "2026-12-30_GBPUSD_ICT_BUY",
     "2026-12-30_GBPUSD_NY_SB",
     "2026-12-30_XAUUSD_ICT_BUY",
-    "2026-12-30_XAUUSD_NY_SB"
+    "2026-12-30_XAUUSD_NY_SB",
+    "2026-12-31_GBPJPY_ICT_BUY",
+    "2026-12-31_GBPJPY_LDN_KZ",
+    "2026-12-31_GBPUSD_ICT_BUY",
+    "2026-12-31_GBPUSD_LDN_KZ"
   ]
 }
