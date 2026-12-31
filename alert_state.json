@@ -62,6 +62,12 @@
       "sessions": {
         "NY_SB": 3
       }
+    },
+    "2026-12-31": {
+      "alerts": 0,
+      "realized_pnl_usd": 0.0,
+      "realized_loss_usd": 0.0,
+      "sessions": {}
     }
   },
   "sent_keys": [
