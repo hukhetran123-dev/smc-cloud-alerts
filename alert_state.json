@@ -72,10 +72,12 @@
       }
     },
     "2027-01-01": {
-      "alerts": 0,
+      "alerts": 1,
       "realized_pnl_usd": 0.0,
       "realized_loss_usd": 0.0,
-      "sessions": {}
+      "sessions": {
+        "NEW_YORK": 1
+      }
     }
   },
   "sent_keys": [
@@ -110,6 +112,8 @@
     "2026-12-31_GBPJPY_ICT_BUY",
     "2026-12-31_GBPJPY_LDN_KZ",
     "2026-12-31_GBPUSD_ICT_BUY",
-    "2026-12-31_GBPUSD_LDN_KZ"
+    "2026-12-31_GBPUSD_LDN_KZ",
+    "2027-01-01_BTCUSD_ICT_BUY",
+    "2027-01-01_BTCUSD_NEW_YORK"
   ]
 }
